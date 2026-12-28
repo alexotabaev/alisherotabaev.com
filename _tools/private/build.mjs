@@ -29,6 +29,14 @@
  * но словарное слово из этого перебора достанут. Годится закрыть страницу
  * от случайного посетителя и от поисковиков; для тайны не годится.
  *
+ * Ссылка с ключом. Адрес вида /страница/#k=пароль открывается сразу, без
+ * ввода. Часть после «#» браузер на сервер не отправляет, поэтому ни в
+ * журналы хостинга, ни в репозиторий пароль так не попадает. Но такая
+ * ссылка и есть доступ: кому её переслали, тот страницу и прочтёт.
+ * Для неё нужен длинный случайный пароль из латиницы, цифр и дефисов.
+ * Удачный пароль помнится до закрытия вкладки, чтобы обновление страницы
+ * не спрашивало его заново.
+ *
  * Что не попадает в репозиторий (он открытый):
  *
  *   пароль    — берётся из переменной окружения PRIVATE_PW;
@@ -161,7 +169,7 @@ button[disabled]{opacity:.55;cursor:default}
     <label for="pw">Пароль</label>
     <input id="pw" type="password" autocomplete="current-password" autofocus
            aria-describedby="msg" enterkeyhint="go">
-    <button id="go" type="submit">Открыть</button>
+    <button id="go" type="submit" disabled>Открыть</button>
     <p class="msg" id="msg" role="status" aria-live="polite"></p>
   </form>
 
@@ -172,6 +180,18 @@ button[disabled]{opacity:.55;cursor:default}
   <p class="foot"><a href="/">← На главную alisherotabaev.com</a></p>
 </main>
 
+<script>
+// Отдельно и раньше данных: большая страница грузится секунды, и всё это время
+// открывший верную ссылку не должен видеть просьбу ввести пароль.
+(function () {
+  var known = /^#k(=|%3D)/i.test(location.hash);
+  try { known = known || !!sessionStorage.getItem('private:' + location.pathname); } catch (e) {}
+  var msg = document.getElementById('msg');
+  msg.setAttribute('data-wait', '1');
+  msg.textContent = known ? 'Загружаю и расшифровываю…' : 'Загружаю страницу…';
+  document.getElementById('pw').disabled = known;
+})();
+</script>
 <script>
 (function () {
   var D = {
@@ -228,15 +248,38 @@ button[disabled]{opacity:.55;cursor:default}
     return;
   }
 
-  f.addEventListener('submit', function (e) {
-    e.preventDefault();
-    if (!pw.value) return;
-    go.disabled = true;
+  // Память вкладки: в приватном режиме и при запрете хранилища её может не быть.
+  var KEEP = 'private:' + location.pathname;
+  function recall() {
+    try { return sessionStorage.getItem(KEEP); } catch (e) { return null; }
+  }
+  function keep(value) {
+    try {
+      if (value) sessionStorage.setItem(KEEP, value); else sessionStorage.removeItem(KEEP);
+    } catch (e) {}
+  }
+
+  /**
+   * Ключ из ссылки. Мессенджеры кодируют часть после «#» и дописывают к ней
+   * точку или свои метки, поэтому читаем раскодированное и лишнее отбрасываем.
+   */
+  function fromLink() {
+    var h = location.hash;
+    try { h = decodeURIComponent(h); } catch (e) {}
+    var m = /^#k=([A-Za-z0-9-]+)/.exec(h);
+    return m ? m[1] : null;
+  }
+
+  var busy = false, opened = false;
+
+  function unlock(value) {
+    busy = true;
+    go.disabled = pw.disabled = true;
     say('Расшифровываю…', true);
 
     var enc = new TextEncoder();
     crypto.subtle
-      .importKey('raw', enc.encode(pw.value), 'PBKDF2', false, ['deriveKey'])
+      .importKey('raw', enc.encode(value), 'PBKDF2', false, ['deriveKey'])
       .then(function (base) {
         return crypto.subtle.deriveKey(
           { name: 'PBKDF2', salt: bytes(D.salt), iterations: D.iter, hash: 'SHA-256' },
@@ -250,16 +293,49 @@ button[disabled]{opacity:.55;cursor:default}
         return crypto.subtle.decrypt({ name: 'AES-GCM', iv: bytes(D.iv) }, key, bytes(D.data));
       })
       .then(function (buf) {
+        opened = true;
+        keep(value);
+        // В адресе остался неподошедший ключ — убираем, иначе он помешает обновлению.
+        var link = fromLink();
+        if (link && link !== value) history.replaceState(null, '', location.pathname + location.search);
         show(new TextDecoder().decode(buf));
       })
       .catch(function () {
+        busy = false;
+        // Битая ссылка не должна стирать уже подошедший раньше пароль.
+        var saved = recall();
+        if (saved && saved !== value) return unlock(saved);
+        keep(null);
         // AES-GCM не отличает неверный пароль от испорченных данных, и это
         // к лучшему: подсказки для перебора не остаётся.
-        go.disabled = false;
+        go.disabled = pw.disabled = false;
         say('Пароль не подошёл.');
         pw.select();
       });
+  }
+
+  f.addEventListener('submit', function (e) {
+    e.preventDefault();
+    // Скопированный из переписки пароль часто приходит с пробелом на конце.
+    var value = pw.value.trim();
+    if (value && !busy) unlock(value);
   });
+
+  // Верную ссылку вставили в ту же вкладку: браузер меняет только часть после
+  // «#» и страницу не перезагружает.
+  window.addEventListener('hashchange', function () {
+    var link = fromLink();
+    if (link && !busy && !opened) unlock(link);
+  });
+
+  var ready = fromLink() || recall();
+  if (ready) {
+    unlock(ready);
+  } else {
+    go.disabled = pw.disabled = false;
+    say('');
+    pw.focus();
+  }
 })();
 </script>
 

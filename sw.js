@@ -62,7 +62,8 @@ self.addEventListener('fetch', (e) => {
       fetch(request)
         .then((res) => {
           const copy = res.clone();
-          caches.open(CACHE).then((c) => c.put(request, copy));
+          // Без части после «#»: у закрытых страниц там ключ, в кеше ему не место.
+          caches.open(CACHE).then((c) => c.put(url.origin + url.pathname + url.search, copy));
           return res;
         })
         .catch(() =>

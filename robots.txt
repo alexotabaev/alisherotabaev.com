@@ -196,6 +196,7 @@ Disallow: /files/*.html
 # в файле лежит только шифротекст. Заодно их не трогают сборочные скрипты
 # (меню, счётчик, карта сайта): все они сверяются с этим списком.
 Disallow: /put-klienta/
+Disallow: /plan-rosta/
 
 Sitemap: https://alisherotabaev.com/sitemap.xml
 Host: https://alisherotabaev.com
