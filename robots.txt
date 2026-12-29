@@ -197,6 +197,7 @@ Disallow: /files/*.html
 # (меню, счётчик, карта сайта): все они сверяются с этим списком.
 Disallow: /put-klienta/
 Disallow: /plan-rosta/
+Disallow: /plan-komandy/
 
 Sitemap: https://alisherotabaev.com/sitemap.xml
 Host: https://alisherotabaev.com
